@@ -57,16 +57,49 @@ const Vials: React.FC<VialsProps> = ({ vials, setVials, searchQuery }) => {
     return 0;
   }, [formData.batchTotalCost, formData.batchQuantity]);
 
+  // Same name (ignoring case and stray spaces) and same volume = same item.
+  const sameItem = (v: Vial) =>
+    v.name.trim().toLowerCase() === formData.name.trim().toLowerCase() && v.sizeMl === formData.sizeMl;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const unitPurchasePrice = calculatedUnitCost || (editingVial?.purchasePrice ?? 0);
-    setVials(prev => {
-      if (editingVial) {
-        return prev.map(v => v.id === editingVial.id ? { ...v, name: formData.name, sizeMl: formData.sizeMl, purchasePrice: unitPurchasePrice, retailPrice: formData.retailPrice, stockQuantity: formData.batchQuantity, lowStockThreshold: formData.lowStockThreshold } : v);
+
+    if (editingVial) {
+      setVials(prev => prev.map(v => v.id === editingVial.id
+        ? { ...v, name: formData.name, sizeMl: formData.sizeMl, purchasePrice: unitPurchasePrice, retailPrice: formData.retailPrice, stockQuantity: formData.batchQuantity, lowStockThreshold: formData.lowStockThreshold }
+        : v));
+    } else {
+      // A new arrival of an item already on the shelf adds to it instead of
+      // creating a twin row — otherwise the same vial ends up split across
+      // several lines and the stock figures stop meaning anything.
+      const existing = vials.find(sameItem);
+      if (existing) {
+        const oldQty = Math.max(0, existing.stockQuantity);
+        const newQty = oldQty + formData.batchQuantity;
+        // Moving average cost. When the batch cost was left empty, the old
+        // cost basis is kept as is rather than diluted towards zero.
+        const newCost = formData.batchTotalCost > 0 && newQty > 0
+          ? (oldQty * existing.purchasePrice + formData.batchTotalCost) / newQty
+          : existing.purchasePrice;
+        setVials(prev => prev.map(v => v.id === existing.id ? {
+          ...v,
+          stockQuantity: newQty,
+          purchasePrice: newCost,
+          retailPrice: formData.retailPrice > 0 ? formData.retailPrice : v.retailPrice,
+          lowStockThreshold: formData.lowStockThreshold,
+        } : v));
+        alert(
+          `Приход добавлен к существующей позиции «${existing.name} ${existing.sizeMl} мл».\n\n` +
+          `Остаток: ${oldQty} → ${newQty} шт\n` +
+          `Себестоимость: ${existing.purchasePrice.toFixed(2)} → ${newCost.toFixed(2)} ₽/шт`
+        );
+      } else {
+        const newVial: Vial = { id: Math.random().toString(36).substr(2, 9), name: formData.name, sizeMl: formData.sizeMl, purchasePrice: unitPurchasePrice, retailPrice: formData.retailPrice, stockQuantity: formData.batchQuantity, lowStockThreshold: formData.lowStockThreshold };
+        setVials(prev => [...prev, newVial]);
       }
-      const newVial: Vial = { id: Math.random().toString(36).substr(2, 9), name: formData.name, sizeMl: formData.sizeMl, purchasePrice: unitPurchasePrice, retailPrice: formData.retailPrice, stockQuantity: formData.batchQuantity, lowStockThreshold: formData.lowStockThreshold };
-      return [...prev, newVial];
-    });
+    }
+
     setIsModalOpen(false);
     setEditingVial(null);
     // Reset form data after successful submission
@@ -223,13 +256,31 @@ const Vials: React.FC<VialsProps> = ({ vials, setVials, searchQuery }) => {
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-neutral-400 uppercase ml-1">Наименование флакона</label>
-                  <input required type="text" autoFocus value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none focus:border-indigo-500 transition-all" />
+                  <input required type="text" autoFocus list="vial-names" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none focus:border-indigo-500 transition-all" />
+                  <datalist id="vial-names">
+                    {[...new Set(vials.map(v => v.name.trim()))].sort((a, b) => a.localeCompare(b, 'ru')).map(n => <option key={n} value={n} />)}
+                  </datalist>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1"><label className="text-xs font-bold text-neutral-400 uppercase ml-1">Объем (мл)</label><DecimalInput required value={formData.sizeMl} onChange={v => setFormData({...formData, sizeMl: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none focus:border-indigo-500" /></div>
                   <div className="space-y-1"><label className="text-xs font-bold text-neutral-400 uppercase ml-1">Кол-во (шт)</label><DecimalInput required value={formData.batchQuantity} onChange={v => setFormData({...formData, batchQuantity: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none focus:border-indigo-500" /></div>
                 </div>
               </div>
+              {!editingVial && (() => {
+                // Heads-up before saving: this arrival will top up an existing line.
+                const existing = vials.find(sameItem);
+                if (!existing) return null;
+                return (
+                  <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-100">
+                    <p className="text-xs font-bold text-indigo-700">
+                      Такая позиция уже есть — приход добавится к ней
+                    </p>
+                    <p className="text-xs text-indigo-600/80 mt-0.5">
+                      Сейчас {existing.stockQuantity} шт → станет {existing.stockQuantity + formData.batchQuantity} шт. Себестоимость пересчитается по средней.
+                    </p>
+                  </div>
+                );
+              })()}
               <div className="bg-neutral-50 p-5 rounded-3xl border border-neutral-100 space-y-4">
                 <div className="space-y-1"><label className="text-xs font-bold text-neutral-400 uppercase ml-1">Сумма за всю партию (₽)</label><DecimalInput required value={formData.batchTotalCost} onChange={v => setFormData({...formData, batchTotalCost: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none focus:bg-white focus:border-indigo-500" /></div>
                 <div className="flex items-center justify-between px-2"><div className="flex items-center gap-2 text-neutral-500 text-xs"><Calculator size={14} /> Себестоимость:</div><span className="text-lg font-bold text-neutral-900">{calculatedUnitCost.toFixed(2)} ₽/шт</span></div>
