@@ -2,7 +2,7 @@
 import React from 'react';
 import { TrendingUp, Package, Droplets, ShoppingCart, AlertCircle, ArrowUpRight } from 'lucide-react';
 import { Perfume, Vial, Sale, View, isPerfumeArchived } from '../types';
-import { getSaleItems, getSaleSummary, getSaleTotal } from '../utils/sales';
+import { getSaleBaseTotal, getSaleItems, getSaleSummary, getSaleTotal } from '../utils/sales';
 
 interface DashboardProps {
   perfumes: Perfume[];
@@ -12,7 +12,10 @@ interface DashboardProps {
 }
 
 const Dashboard: React.FC<DashboardProps> = ({ perfumes, vials, sales, onViewChange }) => {
-  const totalRevenue = sales.reduce((sum, s) => sum + getSaleTotal(s), 0);
+  // Same figure as «Оборот» in the analytics screen: goods and tips, without
+  // delivery. The customer pays delivery, the owner hands it to the carrier —
+  // counting it as revenue inflated this card by the whole shipping total.
+  const totalRevenue = sales.reduce((sum, s) => sum + getSaleBaseTotal(s) + (s.extraIncome || 0), 0);
   const totalSalesCount = sales.length;
   
   const lowStockPerfumes = perfumes.filter(p => !isPerfumeArchived(p) && p.currentVolumeMl <= p.lowStockThreshold);
@@ -20,7 +23,7 @@ const Dashboard: React.FC<DashboardProps> = ({ perfumes, vials, sales, onViewCha
   const lowStockCount = lowStockPerfumes.length + lowStockVials.length;
 
   const stats = [
-    { label: 'Выручка', value: `${totalRevenue.toLocaleString()} ₽`, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+    { label: 'Выручка', value: `${Math.round(totalRevenue).toLocaleString()} ₽`, hint: 'товары и чаевые, без доставки', icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-50' },
     { label: 'Продажи', value: totalSalesCount, icon: ShoppingCart, color: 'text-indigo-600', bg: 'bg-indigo-50' },
     { label: 'Ароматы', value: perfumes.length, icon: Droplets, color: 'text-blue-600', bg: 'bg-blue-50' },
     { label: 'Мало остатков', value: lowStockCount, icon: AlertCircle, color: 'text-rose-600', bg: 'bg-rose-50' },
@@ -43,6 +46,7 @@ const Dashboard: React.FC<DashboardProps> = ({ perfumes, vials, sales, onViewCha
             </div>
             <p className="text-neutral-500 text-xs font-bold uppercase tracking-wider mb-1">{stat.label}</p>
             <p className="text-2xl font-bold">{stat.value}</p>
+            {'hint' in stat && stat.hint && <p className="text-[10px] text-neutral-400 mt-1">{stat.hint}</p>}
           </div>
         ))}
       </div>
