@@ -101,6 +101,25 @@ const PerfumeCombobox: React.FC<{
   );
 });
 
+// Unsent order lines live only in the open form, so a reload (or a frozen tab)
+// used to throw away everything typed. The form keeps a draft on the device.
+const DRAFT_KEY = 'sv_order_draft';
+
+const loadDraft = (): SaleFormData | null => {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || !Array.isArray(d.items)) return null;
+    const filled = d.items.filter((i: SaleItem) => i.perfumeId || i.vialId).length;
+    // A pristine empty form is not worth offering back.
+    if (!filled && !String(d.customerName || '').trim()) return null;
+    return d as SaleFormData;
+  } catch {
+    return null;
+  }
+};
+
 const emptyForm = (): SaleFormData => ({
   customerName: '',
   customerPhone: '',
@@ -151,6 +170,15 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
       return { ...prev, customerName: name, customerPhone: phone };
     });
   };
+
+  // Autosave the draft of a NEW order (editing an existing one is not a draft).
+  useEffect(() => {
+    if (!isModalOpen || editingSale) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(DRAFT_KEY, JSON.stringify(formData)); } catch { /* storage full */ }
+    }, 500);
+    return () => clearTimeout(t);
+  }, [formData, isModalOpen, editingSale]);
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -295,6 +323,17 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
   const openNewSale = () => {
     setEditingSale(null);
     setFormError('');
+    const draft = loadDraft();
+    if (draft) {
+      const filled = draft.items.length;
+      const who = draft.customerName.trim() ? `, клиент «${draft.customerName.trim()}»` : '';
+      const restore = window.confirm(
+        `Найден незавершённый заказ: ${filled} поз.${who}.\n\n` +
+        `ОК — продолжить его.\nОтмена — начать новый пустой заказ (черновик будет удалён).`
+      );
+      if (restore) { setFormData(draft); setIsModalOpen(true); return; }
+      localStorage.removeItem(DRAFT_KEY);
+    }
     setFormData(emptyForm());
     setIsModalOpen(true);
   };
@@ -365,6 +404,7 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
       setSales(prev => [...prev, newSale]);
     }
 
+    localStorage.removeItem(DRAFT_KEY); // the order is saved — the draft is done
     setIsModalOpen(false);
     setEditingSale(null);
   };
@@ -475,7 +515,10 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
         <div className="fixed inset-0 bg-neutral-900/40 backdrop-blur-sm flex items-end sm:items-center justify-center z-50 p-0 sm:p-4">
           <div className="bg-white rounded-t-[28px] sm:rounded-[32px] w-full max-w-3xl overflow-hidden shadow-2xl animate-in zoom-in duration-300 flex flex-col max-h-[96vh] sm:max-h-[90vh]">
             <div className="p-5 sm:p-6 border-b border-neutral-100 flex justify-between items-center shrink-0">
-              <h2 className="text-xl sm:text-2xl font-bold">{editingSale ? 'Редактировать заказ' : 'Новый заказ'}</h2>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold">{editingSale ? 'Редактировать заказ' : 'Новый заказ'}</h2>
+                {!editingSale && <p className="text-[11px] text-neutral-400 mt-0.5">Черновик сохраняется автоматически — заказ можно продолжить позже</p>}
+              </div>
               <button onClick={() => setIsModalOpen(false)} className="p-2 text-neutral-400 hover:bg-neutral-100 rounded-full transition-colors"><X size={20} /></button>
             </div>
             <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 overflow-y-auto custom-scrollbar">
