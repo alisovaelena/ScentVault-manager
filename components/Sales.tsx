@@ -37,16 +37,19 @@ const createEmptyItem = (): SaleItem => ({
   isGift: false
 });
 
-// Searchable perfume picker: type to filter, list is sorted alphabetically.
+// Searchable perfume picker: type to filter.
+// The list arrives ALREADY SORTED from the parent: sorting 200+ names with
+// localeCompare inside every row made a 38-line order freeze on each keystroke.
 const PerfumeCombobox: React.FC<{
-  perfumes: Perfume[];
+  perfumes: Perfume[];   // pre-sorted, shared by all rows
+  extra?: Perfume;       // archived perfume kept visible while it is selected
   value: string;
   onChange: (id: string) => void;
-}> = ({ perfumes, value, onChange }) => {
+}> = React.memo(({ perfumes, extra, value, onChange }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const boxRef = useRef<HTMLDivElement>(null);
-  const selected = perfumes.find(p => p.id === value);
+  const selected = (extra && extra.id === value) ? extra : perfumes.find(p => p.id === value);
 
   useEffect(() => {
     const close = (e: MouseEvent) => {
@@ -56,12 +59,12 @@ const PerfumeCombobox: React.FC<{
     return () => document.removeEventListener('mousedown', close);
   }, []);
 
-  const sorted = useMemo(
-    () => [...perfumes].sort((a, b) => `${a.brand} ${a.name}`.localeCompare(`${b.brand} ${b.name}`, 'ru')),
-    [perfumes]
-  );
+  const list = useMemo(() => (extra ? [extra, ...perfumes] : perfumes), [extra, perfumes]);
   const q = query.trim().toLowerCase();
-  const filtered = q ? sorted.filter(p => `${p.brand} ${p.name}`.toLowerCase().includes(q)) : sorted;
+  const filtered = useMemo(
+    () => (q ? list.filter(p => `${p.brand} ${p.name}`.toLowerCase().includes(q)) : list),
+    [list, q]
+  );
 
   return (
     <div ref={boxRef} className="relative">
@@ -96,7 +99,7 @@ const PerfumeCombobox: React.FC<{
       )}
     </div>
   );
-};
+});
 
 const emptyForm = (): SaleFormData => ({
   customerName: '',
@@ -120,6 +123,11 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
   const [formData, setFormData] = useState<SaleFormData>(emptyForm());
 
   const activePerfumes = useMemo(() => perfumes.filter(p => !isPerfumeArchived(p)), [perfumes]);
+  // Sorted once for the whole form instead of once per order line.
+  const sortedActivePerfumes = useMemo(
+    () => [...activePerfumes].sort((a, b) => `${a.brand} ${a.name}`.localeCompare(`${b.brand} ${b.name}`, 'ru')),
+    [activePerfumes]
+  );
 
   // Known clients for the name autocomplete (metadata first, then names seen in sales).
   const knownClients = useMemo(() => {
@@ -182,6 +190,15 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
     });
     return result;
   }, [sales, dateRange, statusFilter, sortField, sortDirection, perfumes, searchQuery]);
+
+  // Rendering the order list costs a lookup over 200+ perfumes per line, and it
+  // used to be redone on every keystroke in the open form. Computed once per
+  // list instead.
+  const saleSummaries = useMemo(() => {
+    const map = new Map<string, string>();
+    processedSales.forEach(s => map.set(s.id, getSaleSummary(s, perfumes, vials)));
+    return map;
+  }, [processedSales, perfumes, vials]);
 
   const orderTotal = useMemo(
     () => formData.items.reduce((sum, item) => sum + item.price, 0) + formData.extraIncome + (formData.shippingCost || 0),
@@ -359,6 +376,56 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
     setConfirmDeleteId(null);
   };
 
+  // The order list is rebuilt only when the orders themselves change —
+  // not on every keystroke in the open form (38 lines × 95 orders froze it).
+  const saleRows = useMemo(() => processedSales.map(sale => {
+                const giftCount = getSaleGiftCount(sale);
+                const statusMeta = ORDER_STATUSES.find(s => s.value === getSaleStatus(sale)) || ORDER_STATUSES[3];
+                return (
+                  <tr key={sale.id} className="hover:bg-neutral-50 transition-colors group">
+                    <td className="px-6 py-4 text-center font-bold text-neutral-900">{new Date(sale.date).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })}</td>
+                    <td className="px-6 py-4">
+                      <span className="font-bold text-neutral-900">{sale.customerName}</span>
+                      {(sale.customerPhone || sale.customerContact) && <p className="text-[10px] text-neutral-400 flex items-center gap-1 mt-1"><Phone size={10} />{sale.customerPhone || sale.customerContact}</p>}
+                    </td>
+                    <td className="px-6 py-4">
+                      <p className="font-medium text-neutral-800 truncate max-w-[320px]">{saleSummaries.get(sale.id)}</p>
+                      {giftCount > 0 && <p className="text-[10px] text-pink-500 font-black uppercase mt-1">{giftCount} подарок</p>}
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <select
+                        value={getSaleStatus(sale)}
+                        onChange={e => updateSaleStatus(sale.id, e.target.value as OrderStatus)}
+                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-xl border outline-none cursor-pointer appearance-none text-center ${statusMeta.badge}`}
+                        title="Изменить статус заказа"
+                      >
+                        {ORDER_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+                      </select>
+                      {sale.trackingNumber && <p className="text-[10px] text-neutral-400 mt-1 font-mono truncate max-w-[120px] mx-auto" title={sale.trackingNumber}>{sale.trackingNumber}</p>}
+                    </td>
+                    <td className="px-6 py-4 text-right font-bold text-indigo-600">
+                      {getSaleTotal(sale).toLocaleString()} ₽
+                      {!!sale.extraIncome && <p className="text-[10px] text-emerald-600 font-black">+{sale.extraIncome} ₽ доп.</p>}
+                    </td>
+                    <td className="px-6 py-4 text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        {!confirmDeleteId || confirmDeleteId !== sale.id ? (
+                          <>
+                            <button onClick={() => openEditSale(sale)} className="text-neutral-300 hover:text-indigo-600 p-2"><Edit2 size={16} /></button>
+                            <button onClick={() => setConfirmDeleteId(sale.id)} className="text-neutral-300 hover:text-rose-500 p-2"><Trash2 size={16} /></button>
+                          </>
+                        ) : (
+                          <div className="flex gap-1">
+                            <button onClick={() => processDelete(sale.id)} className="p-2 bg-rose-600 text-white rounded-lg"><Check size={14} /></button>
+                            <button onClick={() => setConfirmDeleteId(null)} className="p-2 bg-neutral-100 text-neutral-400 rounded-lg"><X size={14} /></button>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+  }), [processedSales, saleSummaries, confirmDeleteId, perfumes, vials]);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-4">
@@ -398,53 +465,7 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
             <tbody className="divide-y divide-neutral-50 text-sm">
               {processedSales.length === 0 ? (
                 <tr><td colSpan={6} className="px-6 py-12 text-center text-neutral-400 italic">Ничего не найдено.</td></tr>
-              ) : processedSales.map(sale => {
-                const giftCount = getSaleGiftCount(sale);
-                const statusMeta = ORDER_STATUSES.find(s => s.value === getSaleStatus(sale)) || ORDER_STATUSES[3];
-                return (
-                  <tr key={sale.id} className="hover:bg-neutral-50 transition-colors group">
-                    <td className="px-6 py-4 text-center font-bold text-neutral-900">{new Date(sale.date).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' })}</td>
-                    <td className="px-6 py-4">
-                      <span className="font-bold text-neutral-900">{sale.customerName}</span>
-                      {(sale.customerPhone || sale.customerContact) && <p className="text-[10px] text-neutral-400 flex items-center gap-1 mt-1"><Phone size={10} />{sale.customerPhone || sale.customerContact}</p>}
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="font-medium text-neutral-800 truncate max-w-[320px]">{getSaleSummary(sale, perfumes, vials)}</p>
-                      {giftCount > 0 && <p className="text-[10px] text-pink-500 font-black uppercase mt-1">{giftCount} подарок</p>}
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <select
-                        value={getSaleStatus(sale)}
-                        onChange={e => updateSaleStatus(sale.id, e.target.value as OrderStatus)}
-                        className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1.5 rounded-xl border outline-none cursor-pointer appearance-none text-center ${statusMeta.badge}`}
-                        title="Изменить статус заказа"
-                      >
-                        {ORDER_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
-                      {sale.trackingNumber && <p className="text-[10px] text-neutral-400 mt-1 font-mono truncate max-w-[120px] mx-auto" title={sale.trackingNumber}>{sale.trackingNumber}</p>}
-                    </td>
-                    <td className="px-6 py-4 text-right font-bold text-indigo-600">
-                      {getSaleTotal(sale).toLocaleString()} ₽
-                      {!!sale.extraIncome && <p className="text-[10px] text-emerald-600 font-black">+{sale.extraIncome} ₽ доп.</p>}
-                    </td>
-                    <td className="px-6 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {!confirmDeleteId || confirmDeleteId !== sale.id ? (
-                          <>
-                            <button onClick={() => openEditSale(sale)} className="text-neutral-300 hover:text-indigo-600 p-2"><Edit2 size={16} /></button>
-                            <button onClick={() => setConfirmDeleteId(sale.id)} className="text-neutral-300 hover:text-rose-500 p-2"><Trash2 size={16} /></button>
-                          </>
-                        ) : (
-                          <div className="flex gap-1">
-                            <button onClick={() => processDelete(sale.id)} className="p-2 bg-rose-600 text-white rounded-lg"><Check size={14} /></button>
-                            <button onClick={() => setConfirmDeleteId(null)} className="p-2 bg-neutral-100 text-neutral-400 rounded-lg"><X size={14} /></button>
-                          </div>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              ) : saleRows}
             </tbody>
           </table>
         </div>
@@ -476,7 +497,8 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
                         <button type="button" onClick={() => setFormData(prev => ({ ...prev, items: prev.items.filter(i => i.id !== item.id) }))} className="p-2 text-neutral-300 hover:text-rose-500 disabled:opacity-30" disabled={formData.items.length === 1}><Trash2 size={16} /></button>
                       </div>
                       <PerfumeCombobox
-                        perfumes={[...activePerfumes, ...(selectedPerfume && isPerfumeArchived(selectedPerfume) ? [selectedPerfume] : [])]}
+                        perfumes={sortedActivePerfumes}
+                        extra={selectedPerfume && isPerfumeArchived(selectedPerfume) ? selectedPerfume : undefined}
                         value={item.perfumeId}
                         onChange={id => updateItem(item.id, { perfumeId: id })}
                       />
