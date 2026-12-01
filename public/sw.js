@@ -32,7 +32,8 @@ self.addEventListener('fetch', (event) => {
           caches.open(CACHE).then((c) => c.put(req, copy));
           return res;
         })
-        .catch(() => caches.match(req).then((hit) => hit || caches.match('/')))
+        // The worker's scope is the app root, at a domain root or a subdirectory alike.
+        .catch(() => caches.match(req).then((hit) => hit || caches.match(self.registration.scope)))
     );
     return;
   }

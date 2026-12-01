@@ -8,6 +8,9 @@ import react from '@vitejs/plugin-react';
 const BUILD_ID = new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 export default defineConfig({
+  // Relative asset URLs, so the same build works at a domain root and under a
+  // subdirectory (GitHub Pages serves the app from /<repo>/).
+  base: './',
   plugins: [
     react(),
     {

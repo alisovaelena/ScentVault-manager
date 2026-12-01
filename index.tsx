@@ -25,7 +25,9 @@ startUpdateWatch(__BUILD_ID__);
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
+    // Relative to the document, so the worker's scope follows the app whether it
+    // is served from a domain root or from a subdirectory.
+    navigator.serviceWorker.register(new URL('sw.js', document.baseURI).href).catch(() => {
       /* offline support is optional — the app works without it */
     });
   });

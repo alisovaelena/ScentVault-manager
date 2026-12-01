@@ -27,7 +27,9 @@ export async function checkForUpdate(currentBuildId: string, force = false): Pro
   try {
     // Unique URL instead of cache:'no-store' — some older iOS builds fail
     // outright on no-store, while a changing query string always goes out.
-    const resp = await fetch(`/version.txt?v=${Date.now()}`);
+    const url = new URL('version.txt', document.baseURI);
+    url.searchParams.set('v', String(Date.now()));
+    const resp = await fetch(url.href);
     if (!resp.ok) return;
     const latest = (await resp.text()).trim();
     if (!latest || latest === currentBuildId) return;
