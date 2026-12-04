@@ -245,11 +245,27 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
     return { ...item, price };
   };
 
+  // Freeze the cost at the moment an order is saved. Analytics must not be
+  // rewritten later when a bottle volume, purchase price or vial price changes.
+  const snapshotItemCost = (item: SaleItem): SaleItem => {
+    if (item.cost !== undefined) return item;
+    const perfume = perfumes.find(p => p.id === item.perfumeId);
+    const vial = vials.find(v => v.id === item.vialId);
+    const liquidCost = perfume && perfume.totalVolumeMl > 0
+      ? (perfume.purchasePrice / perfume.totalVolumeMl) * item.volumeMl
+      : 0;
+    return { ...item, cost: liquidCost + (vial?.purchasePrice || 0) };
+  };
+
   const updateItem = (id: string, patch: Partial<SaleItem>) => {
     setFormError('');
     setFormData(prev => ({
       ...prev,
-      items: prev.items.map(item => item.id === id ? recalculateItem({ ...item, ...patch }) : item)
+      items: prev.items.map(item => {
+        if (item.id !== id) return item;
+        const costChanged = patch.perfumeId !== undefined || patch.vialId !== undefined || patch.volumeMl !== undefined;
+        return recalculateItem({ ...item, ...patch, ...(costChanged ? { cost: undefined } : {}) });
+      })
     }));
   };
 
@@ -348,7 +364,10 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
       status: getSaleStatus(sale),
       trackingNumber: sale.trackingNumber || '',
       shippingCost: sale.shippingCost || 0,
-      items: getSaleItems(sale).map(item => recalculateItem({ ...item, id: Math.random().toString(36).slice(2, 11) }))
+      // Keep the historical selling price and cost when an order is opened
+      // merely to edit the client, status or tracking number. A line is
+      // recalculated only if its own contents are changed via updateItem.
+      items: getSaleItems(sale).map(item => ({ ...item, id: Math.random().toString(36).slice(2, 11) }))
     });
     setIsModalOpen(true);
   };
@@ -366,7 +385,7 @@ const Sales: React.FC<SalesProps> = ({ sales, setSales, perfumes, setPerfumes, v
     const items = formData.items
       .filter(isFilledItem)
       // Vial-only lines carry no liquid — store volume 0, whatever the field said.
-      .map(item => recalculateItem(item.perfumeId ? item : { ...item, volumeMl: 0 }));
+      .map(item => snapshotItemCost(item.perfumeId ? item : { ...item, volumeMl: 0 }));
     if (editingSale) {
       changeInventory(getSaleItems(editingSale), 1);
       changeInventory(items, -1);

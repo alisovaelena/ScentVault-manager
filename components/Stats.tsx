@@ -29,6 +29,9 @@ const Stats: React.FC<StatsProps> = ({ perfumes, sales, vials, expenses, incomes
 
   // Cost price of one order line: liquid at the bottle's purchase price + the vial.
   const itemCost = (item: SaleItem) => {
+    // New orders carry an immutable snapshot. Fall back to the old calculation
+    // for orders created before cost snapshots were introduced.
+    if (item.cost !== undefined) return item.cost;
     const perfume = perfumes.find(p => p.id === item.perfumeId);
     const vial = vials.find(v => v.id === item.vialId);
     const vialCost = vial?.purchasePrice || 0;

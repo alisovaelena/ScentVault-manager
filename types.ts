@@ -50,6 +50,9 @@ export interface SaleItem {
   vialId?: string;
   volumeMl: number;
   price: number;
+  // Full cost price of this order line at the moment it was saved
+  // (liquid + vial). Older orders may not have a snapshot yet.
+  cost?: number;
   isGift?: boolean;
 }
 

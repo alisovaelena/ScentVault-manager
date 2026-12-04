@@ -56,6 +56,7 @@ export async function exportToExcel(data: {
       'Объём, мл': it.perfumeId ? it.volumeMl : '',
       'Флакон': vialName(it.vialId),
       'Цена, ₽': it.price,
+      'Себестоимость, ₽': it.cost !== undefined ? +it.cost.toFixed(2) : '',
       'Подарок': it.isGift ? 'Да' : '',
     }))
   );
@@ -107,7 +108,7 @@ export async function exportToExcel(data: {
   };
 
   addSheet(orders, 'Заказы', [11, 26, 16, 60, 11, 16, 10, 14, 20]);
-  addSheet(lines, 'Позиции', [11, 26, 40, 10, 20, 9, 8]);
+  addSheet(lines, 'Позиции', [11, 26, 40, 10, 20, 9, 16, 8]);
   addSheet(clientRows, 'Клиенты', [26, 16, 16, 40, 40, 50]);
   addSheet(perfumeRows, 'Парфюмерия', [24, 30, 10, 12, 11, 18, 14, 7]);
   addSheet(vialRows, 'Тара', [18, 10, 12, 14, 11]);

@@ -267,16 +267,29 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
                 </div>
               </div>
               <div className="bg-neutral-50 p-5 rounded-3xl border border-neutral-100 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <div className="space-y-1">
-                    <label className="text-[10px] font-black text-neutral-400 uppercase ml-1">Объем (мл)</label>
-                    <DecimalInput required value={formData.totalVolumeMl} onChange={v => setFormData({...formData, totalVolumeMl: v, currentVolumeMl: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none" />
+                    <label className="text-[10px] font-black text-neutral-400 uppercase ml-1">Исходный объём</label>
+                    <DecimalInput required value={formData.totalVolumeMl} onChange={v => setFormData({
+                      ...formData,
+                      totalVolumeMl: v,
+                      // A new bottle normally starts full. While editing, never
+                      // overwrite the independently corrected remainder.
+                      currentVolumeMl: editingPerfume ? formData.currentVolumeMl : v
+                    })} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none" />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-black text-neutral-400 uppercase ml-1">Остаток сейчас</label>
+                    <DecimalInput required value={formData.currentVolumeMl} onChange={v => setFormData({...formData, currentVolumeMl: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-black text-neutral-400 uppercase ml-1">Цена закупки (₽)</label>
                     <DecimalInput required value={formData.purchasePrice} onChange={v => setFormData({...formData, purchasePrice: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none" />
                   </div>
                 </div>
+                <p className="px-2 text-[10px] leading-relaxed text-neutral-400">
+                  Исходный объём участвует в расчёте себестоимости. Остаток можно корректировать отдельно — это не меняет историю продаж.
+                </p>
                 <div className="flex items-center justify-between px-2 text-xs">
                   <div className="flex items-center gap-2 text-neutral-500 font-medium"><Calculator size={14} /> Себестоимость:</div>
                   <span className="font-bold text-neutral-900">{costPerMl} ₽ / мл</span>

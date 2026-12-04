@@ -79,6 +79,7 @@ export function validateBackup(raw: unknown): ValidationResult {
             vialId: str(it.vialId) || undefined,
             volumeMl: num(it.volumeMl),
             price: num(it.price),
+            cost: it.cost !== undefined ? num(it.cost) : undefined,
             isGift: it.isGift === true,
           }];
         })
