@@ -1,24 +1,29 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { Plus, Trash2, Edit2, Droplets, Check, X, Calculator, LayoutGrid, List, ArrowUpDown, ArchiveRestore } from 'lucide-react';
-import { Perfume, isPerfumeArchived } from '../types';
+import { Perfume, Sale, Vial, isPerfumeArchived } from '../types';
+import { getSaleItems } from '../utils/sales';
 import DecimalInput from './DecimalInput';
 
 interface InventoryProps {
   perfumes: Perfume[];
   setPerfumes: React.Dispatch<React.SetStateAction<Perfume[]>>;
+  sales: Sale[];
+  setSales: React.Dispatch<React.SetStateAction<Sale[]>>;
+  vials: Vial[];
   searchQuery: string;
 }
 
 type SortOption = 'brand' | 'volume' | 'price' | 'newest';
 
-const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuery }) => {
+const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, sales, setSales, vials, searchQuery }) => {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showArchive, setShowArchive] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPerfume, setEditingPerfume] = useState<Perfume | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [recalculateHistory, setRecalculateHistory] = useState(false);
 
   const [formData, setFormData] = useState({
     brand: '',
@@ -79,6 +84,22 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
     e.preventDefault();
     if (editingPerfume) {
       setPerfumes(prev => prev.map(p => p.id === editingPerfume.id ? { ...p, ...formData } : p));
+      if (recalculateHistory) {
+        const perfumeId = editingPerfume.id;
+        const liquidCostPerMl = formData.totalVolumeMl > 0 ? formData.purchasePrice / formData.totalVolumeMl : 0;
+        setSales(prev => prev.map(sale => {
+          const oldItems = getSaleItems(sale);
+          if (!oldItems.some(item => item.perfumeId === perfumeId)) return sale;
+          const items = oldItems.map(item => {
+            if (item.perfumeId !== perfumeId) return item;
+            const vialCost = vials.find(v => v.id === item.vialId)?.purchasePrice || 0;
+            return { ...item, cost: liquidCostPerMl * item.volumeMl + vialCost };
+          });
+          // Writing items also upgrades a legacy single-line order without
+          // changing its selling price, date or customer-facing total.
+          return { ...sale, items };
+        }));
+      }
     } else {
       const newPerfume: Perfume = {
         ...formData,
@@ -89,6 +110,7 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
     }
     setIsModalOpen(false);
     setEditingPerfume(null);
+    setRecalculateHistory(false);
     setFormData({ brand: '', name: '', totalVolumeMl: 100, currentVolumeMl: 100, purchasePrice: 0, retailPricePerMl: 0, lowStockThreshold: 10 });
   };
 
@@ -103,6 +125,7 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
 
   const handleEdit = (p: Perfume) => {
     setEditingPerfume(p);
+    setRecalculateHistory(false);
     setFormData({
       brand: p.brand,
       name: p.name,
@@ -141,7 +164,7 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
               <option value="price">Цена</option>
             </select>
           </div>
-          {!showArchive && <button onClick={() => { setEditingPerfume(null); setIsModalOpen(true); }} className="flex-1 lg:flex-none bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 font-medium shadow-lg active:scale-95">
+          {!showArchive && <button onClick={() => { setEditingPerfume(null); setRecalculateHistory(false); setIsModalOpen(true); }} className="flex-1 lg:flex-none bg-indigo-600 text-white px-6 py-2.5 rounded-2xl hover:bg-indigo-700 transition-all flex items-center justify-center gap-2 font-medium shadow-lg active:scale-95">
             <Plus size={20} /> Добавить
           </button>}
         </div>
@@ -305,6 +328,22 @@ const Inventory: React.FC<InventoryProps> = ({ perfumes, setPerfumes, searchQuer
                   <DecimalInput required value={formData.lowStockThreshold} onChange={v => setFormData({...formData, lowStockThreshold: v})} className="w-full px-4 py-3 rounded-2xl border border-neutral-200 outline-none" />
                 </div>
               </div>
+              {editingPerfume && sales.some(s => getSaleItems(s).some(item => item.perfumeId === editingPerfume.id)) && (
+                <label className="flex items-start gap-3 p-4 rounded-2xl border border-amber-200 bg-amber-50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={recalculateHistory}
+                    onChange={e => setRecalculateHistory(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-amber-600"
+                  />
+                  <span>
+                    <span className="block text-xs font-bold text-amber-800">Пересчитать прошлые продажи</span>
+                    <span className="block mt-1 text-[10px] leading-relaxed text-amber-700">
+                      Используйте только при исправлении исходного объёма или цены закупки. Выручка не изменится, себестоимость и прибыль будут рассчитаны заново.
+                    </span>
+                  </span>
+                </label>
+              )}
               <div className="flex gap-4 pt-4 shrink-0">
                 <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 px-4 py-4 font-bold text-neutral-400">Отмена</button>
                 <button type="submit" className="flex-[2] bg-indigo-600 text-white px-4 py-4 rounded-2xl font-bold hover:bg-indigo-700 shadow-lg active:scale-95 transition-all">

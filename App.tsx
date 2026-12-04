@@ -696,7 +696,7 @@ const App: React.FC = () => {
 
         <div className="p-4 md:p-8 pb-28 md:pb-8 max-w-7xl mx-auto">
           {view === 'dashboard' && <Dashboard perfumes={perfumes} vials={vials} sales={sales} onViewChange={setView} />}
-          {view === 'inventory' && <Inventory perfumes={perfumes} setPerfumes={setPerfumes} searchQuery="" />}
+          {view === 'inventory' && <Inventory perfumes={perfumes} setPerfumes={setPerfumes} sales={sales} setSales={setSales} vials={vials} searchQuery="" />}
           {view === 'vials' && <Vials vials={vials} setVials={setVials} searchQuery="" />}
           {view === 'expenses' && <Expenses expenses={expenses} setExpenses={setExpenses} searchQuery="" />}
           {view === 'incomes' && <Incomes incomes={incomes} setIncomes={setIncomes} searchQuery="" />}
